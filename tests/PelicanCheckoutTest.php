@@ -261,7 +261,7 @@ class PelicanCheckoutTest extends TestCase
             Service::query()->delete();
         }
 
-        Log::shouldHaveReceived('warning')->times(count($invalid));
+        Log::shouldHaveReceived('warning')->with('Pelican: ignoring invalid modpack slug', \Mockery::any())->times(count($invalid));
     }
 
     public function test_valid_slugs_are_applied(): void
