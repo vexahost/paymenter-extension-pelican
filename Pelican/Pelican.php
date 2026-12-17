@@ -265,7 +265,8 @@ class Pelican extends Server
                 'type' => 'select',
                 'label' => __('pelican::checkout.java'),
                 'description' => __('pelican::checkout.java_description'),
-                'required' => false,
+                // Declared late (Pelican was down at page load), it has no default in the state, and null cannot be saved
+                'required' => true,
                 'options' => array_combine(array_keys($images), array_keys($images)),
                 'default' => array_search($egg['attributes']['docker_image'] ?? null, $images) ?: array_key_first($images),
             ];

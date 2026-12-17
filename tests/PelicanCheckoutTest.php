@@ -33,6 +33,8 @@ class PelicanCheckoutTest extends TestCase
 
     private array $requests = [];
 
+    private bool $eggDown = false;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -55,6 +57,7 @@ class PelicanCheckoutTest extends TestCase
             $this->requests[] = $request;
 
             return match (true) {
+                $this->eggDown && str_contains($request->url(), '/api/application/eggs/') => Http::response([], 500),
                 $request->method() === 'GET' && str_contains($request->url(), '/api/application/eggs/5') => Http::response(['attributes' => [
                     'id' => 5,
                     'docker_image' => self::IMAGES['Java 25'],
@@ -207,6 +210,23 @@ class PelicanCheckoutTest extends TestCase
         $payload = $this->provision($config);
         $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
         $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => 'LATEST'], $payload['environment']);
+    }
+
+    public function test_java_declared_after_a_pelican_outage_must_be_chosen(): void
+    {
+        $this->eggDown = true;
+        $component = Livewire::withQueryParams(['config' => ['modpack' => 'aged']])->test('products.checkout', [
+            'category' => $this->product->product->category,
+            'product' => $this->product->product->slug,
+        ]);
+
+        $this->eggDown = false;
+        Cache::flush();
+        Once::flush();
+        $component->call('checkout')->assertHasErrors('checkoutConfig.java');
+        $this->assertSame(0, Cart::count());
+
+        $component->set('checkoutConfig.java', 'Java 21')->call('checkout')->assertHasNoErrors();
     }
 
     public function test_unknown_java_label_falls_back_to_the_egg_default(): void
