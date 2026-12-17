@@ -427,8 +427,8 @@ class Pelican extends Server
 
     private function isWorldUrl(string $url): bool
     {
+        // FILTER_VALIDATE_URL also rejects any whitespace
         return strlen($url) <= 255
-            && !preg_match('/\s/', $url)
             && filter_var($url, FILTER_VALIDATE_URL) !== false
             && strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'https';
     }
