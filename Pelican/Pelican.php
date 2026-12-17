@@ -233,6 +233,13 @@ class Pelican extends Server
 
     public function getCheckoutConfig(Product $product, array $values = [], array $settings = []): array
     {
+        // Only declared when the link carries a modpack, so a plain checkout shows no extra step.
+        // Paymenter sets the defaults on page load and drops fields that are no longer declared,
+        // so neither field can be saved as null (properties.value is NOT NULL).
+        if (!is_string($values['modpack'] ?? null) || $values['modpack'] === '') {
+            return [];
+        }
+
         $fields = [
             [
                 'name' => 'modpack',
@@ -241,7 +248,6 @@ class Pelican extends Server
                 'description' => __('pelican::checkout.modpack_description'),
                 'placeholder' => 'aged',
                 'required' => false,
-                // properties.value is NOT NULL, so an empty field has to be saved as an empty string
                 'default' => '',
                 'validation' => ['nullable', 'regex:' . self::MODPACK_SLUG],
             ],
@@ -296,7 +302,10 @@ class Pelican extends Server
                 $environment['MODRINTH_MODPACK'] = $modpack;
             } else {
                 \Log::warning('Pelican: ignoring invalid modpack slug', ['service' => $service->id]);
+                $java = null;
             }
+        } else {
+            $java = null;
         }
 
         $orderUser = $service->user ?? $service->order?->user;

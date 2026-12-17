@@ -17,10 +17,10 @@ https://github.com/PalmarHealer/paymenter-pelican-extension
 
 ## Checkout fields
 
-Buyers can pass two optional fields on the checkout URL, for example `?config[modpack]=aged&config[java]=Java%2021`.
+Both fields are optional and only exist when the checkout link carries a modpack, for example `?config[modpack]=aged&config[java]=Java%2021`. A plain checkout has no extra fields. If the buyer clears the modpack, both fields disappear.
 
 -   `modpack`: a Modrinth project slug (letters, digits, `-`, `_`, `.`, up to 100 characters). When set, the server is created with the egg variables `TYPE=MODRINTH` and `MODRINTH_MODPACK=<slug>`.
--   `java`: the label of one of the egg's Docker images (for example `Java 21`). The server is created with that image. An unknown label falls back to the egg's default image.
+-   `java`: the label of one of the egg's Docker images (for example `Java 21`). The server is created with that image. An unknown label, or a label without a modpack, gives the egg's default image.
 
 Without the fields, servers are created exactly as before. Labels are translated in `Pelican/lang`.
 

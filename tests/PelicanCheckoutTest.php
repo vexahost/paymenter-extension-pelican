@@ -162,19 +162,56 @@ class PelicanCheckoutTest extends TestCase
         $this->assertSame(json_encode($expected), json_encode($payload));
     }
 
-    public function test_cart_checkout_config_with_empty_fields_gives_the_same_payload(): void
+    public function test_plain_checkout_saves_no_fields_and_gives_the_same_payload(): void
     {
         $config = $this->checkoutWith([]);
-        $this->assertSame(['modpack' => '', 'java' => 'Java 25'], $config);
+        $this->assertSame([], $config);
 
         $payload = $this->provision($config);
         $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => 'LATEST'], $payload['environment']);
         $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
     }
 
+    public function test_no_fields_without_a_modpack_in_the_link(): void
+    {
+        $config = fn (array $values) => ExtensionHelper::getCheckoutConfig($this->product->product, $values);
+
+        $this->assertSame([], $config([]));
+        $this->assertSame([], $config(['java' => 'Java 21']));
+        $this->assertSame([], $config(['modpack' => '', 'java' => 'Java 21']));
+        $this->assertSame([], $config(['modpack' => ['aged']]));
+        $this->assertSame(['modpack' => 'text', 'java' => 'select'], collect($config(['modpack' => 'aged']))->pluck('type', 'name')->all());
+    }
+
+    public function test_java_without_a_modpack_uses_the_egg_default_image(): void
+    {
+        $payload = $this->provision(['java' => 'Java 21']);
+
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+    }
+
+    public function test_clearing_the_modpack_drops_both_fields_and_the_order_still_works(): void
+    {
+        $component = Livewire::withQueryParams(['config' => ['modpack' => 'aged', 'java' => 'Java 21']])->test('products.checkout', [
+            'category' => $this->product->product->category,
+            'product' => $this->product->product->slug,
+        ]);
+        $component->assertSee('Java version');
+
+        $component->set('checkoutConfig.modpack', '')->assertDontSee('Java version')->call('checkout')->assertHasNoErrors();
+
+        Once::flush();
+        $config = (array) Cart::firstOrFail()->items()->first()->checkout_config;
+        $this->assertSame([], $config);
+
+        $payload = $this->provision($config);
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+        $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => 'LATEST'], $payload['environment']);
+    }
+
     public function test_unknown_java_label_falls_back_to_the_egg_default(): void
     {
-        $payload = $this->provision(['java' => 'Java 99']);
+        $payload = $this->provision(['modpack' => 'aged', 'java' => 'Java 99']);
 
         $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
     }
@@ -195,12 +232,12 @@ class PelicanCheckoutTest extends TestCase
 
     public function test_invalid_slug_is_rejected_at_checkout(): void
     {
-        Livewire::test('products.checkout', [
+        Livewire::withQueryParams(['config' => ['modpack' => 'aged']])->test('products.checkout', [
             'category' => $this->product->product->category,
             'product' => $this->product->product->slug,
         ])->set('checkoutConfig.modpack', 'bad slug!')->call('checkout')->assertHasErrors('checkoutConfig.modpack');
 
-        Livewire::test('products.checkout', [
+        Livewire::withQueryParams(['config' => ['modpack' => 'aged']])->test('products.checkout', [
             'category' => $this->product->product->category,
             'product' => $this->product->product->slug,
         ])->set('checkoutConfig.java', 'Java 99')->call('checkout')->assertHasErrors('checkoutConfig.java');
@@ -208,15 +245,19 @@ class PelicanCheckoutTest extends TestCase
 
     public function test_crafted_url_values_do_not_reach_the_payload(): void
     {
-        $config = $this->checkoutWith(['memory' => '99999', 'TYPE' => 'FORGE', 'egg_id' => '9', 'docker_image' => 'evil', 'MODRINTH_MODPACK' => 'x']);
+        $crafted = ['memory' => '99999', 'TYPE' => 'FORGE', 'egg_id' => '9', 'docker_image' => 'evil', 'MODRINTH_MODPACK' => 'x'];
 
+        $this->assertSame([], $this->checkoutWith($crafted));
+
+        Cart::query()->delete();
+        $config = $this->checkoutWith($crafted + ['modpack' => 'aged']);
         $this->assertSame(['modpack', 'java'], array_keys($config));
 
         $payload = $this->provision($config);
         $this->assertSame(2048, $payload['limits']['memory']);
         $this->assertSame('5', $payload['egg']);
-        $this->assertSame('VANILLA', $payload['environment']['TYPE']);
-        $this->assertSame('', $payload['environment']['MODRINTH_MODPACK']);
+        $this->assertSame('MODRINTH', $payload['environment']['TYPE']);
+        $this->assertSame('aged', $payload['environment']['MODRINTH_MODPACK']);
         $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
     }
 
@@ -233,15 +274,16 @@ class PelicanCheckoutTest extends TestCase
         $product = $this->product->product;
         $this->requests = [];
 
-        ExtensionHelper::getCheckoutConfig($product);
-        ExtensionHelper::getCheckoutConfig($product);
+        ExtensionHelper::getCheckoutConfig($product, ['modpack' => 'aged']);
+        ExtensionHelper::getCheckoutConfig($product, ['modpack' => 'aged']);
+        ExtensionHelper::getCheckoutConfig($product, []);
 
         $this->assertSame(1, $this->eggRequests());
     }
 
     public function test_field_definitions(): void
     {
-        $fields = collect(ExtensionHelper::getCheckoutConfig($this->product->product))->keyBy('name');
+        $fields = collect(ExtensionHelper::getCheckoutConfig($this->product->product, ["modpack" => "aged"]))->keyBy('name');
 
         $this->assertSame(['modpack', 'java'], $fields->keys()->all());
         $this->assertFalse($fields['modpack']['required']);
@@ -251,6 +293,6 @@ class PelicanCheckoutTest extends TestCase
 
         app()->setLocale('de');
         Once::flush();
-        $this->assertSame('Java-Version', collect(ExtensionHelper::getCheckoutConfig($this->product->product))->firstWhere('name', 'java')['label']);
+        $this->assertSame('Java-Version', collect(ExtensionHelper::getCheckoutConfig($this->product->product, ["modpack" => "aged"]))->firstWhere('name', 'java')['label']);
     }
 }
