@@ -231,9 +231,14 @@ class PelicanCheckoutTest extends TestCase
 
     public function test_unknown_java_label_falls_back_to_the_egg_default(): void
     {
-        $payload = $this->provision(['modpack' => 'aged', 'java' => 'Java 99']);
+        Log::spy();
 
+        $payload = $this->provision(['modpack' => 'aged', 'java' => 'Java 99']);
         $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+        Log::shouldHaveReceived('warning')->with('Pelican: ignoring unknown java image label', \Mockery::any())->once();
+
+        $this->provision(['modpack' => 'aged', 'java' => 'Java 21']);
+        Log::shouldHaveReceived('warning')->with('Pelican: ignoring unknown java image label', \Mockery::any())->once();
     }
 
     public function test_invalid_slug_is_ignored_with_a_warning(): void
