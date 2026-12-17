@@ -298,19 +298,20 @@ class Pelican extends Server
             $environment[$variable['attributes']['env_variable']] = $settings[$variable['attributes']['env_variable']] ?? $variable['attributes']['default_value'];
         }
 
+        $dockerImage = $eggData['attributes']['docker_image'];
         if (filled($modpack)) {
             if (preg_match(self::MODPACK_SLUG, $modpack)) {
                 $environment['TYPE'] = 'MODRINTH';
                 $environment['MODRINTH_MODPACK'] = $modpack;
-                if (filled($java) && !isset($eggData['attributes']['docker_images'][$java])) {
+                $images = $eggData['attributes']['docker_images'] ?? [];
+                if (filled($java) && isset($images[$java])) {
+                    $dockerImage = $images[$java];
+                } elseif (filled($java)) {
                     \Log::warning('Pelican: ignoring unknown java image label', ['service' => $service->id, 'java' => $java]);
                 }
             } else {
                 \Log::warning('Pelican: ignoring invalid modpack slug', ['service' => $service->id]);
-                $java = null;
             }
-        } else {
-            $java = null;
         }
 
         $orderUser = $service->user ?? $service->order?->user;
@@ -339,7 +340,7 @@ class Pelican extends Server
             'name' => isset($settings['servername']) ? $settings['servername'] : $service->product->name . ' #' . $service->id,
             'user' => (int) $user,
             'egg' => $settings['egg_id'],
-            'docker_image' => $eggData['attributes']['docker_images'][$java] ?? $eggData['attributes']['docker_image'],
+            'docker_image' => $dockerImage,
             'startup' => $eggData['attributes']['startup'],
             'environment' => $deploymentData['environment'],
             'skip_scripts' => $settings['skip_scripts'] ?? false,
