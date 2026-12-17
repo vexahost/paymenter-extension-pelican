@@ -338,15 +338,12 @@ class Pelican extends Server
             } else {
                 \Log::warning('Pelican: ignoring invalid modpack slug', ['service' => $service->id]);
             }
-            if (filled($map)) {
-                \Log::warning('Pelican: ignoring map because a modpack is set', ['service' => $service->id]);
-            }
         } elseif (filled($map)) {
             $validUrl = strlen($map) <= 255
                 && preg_match(self::WORLD_URL_CHARS, $map)
                 && filter_var($map, FILTER_VALIDATE_URL) !== false
                 && strtolower((string) parse_url($map, PHP_URL_SCHEME)) === 'https';
-            if (!$validUrl || !is_string($version) || !preg_match(self::MINECRAFT_VERSION, $version)) {
+            if (!$validUrl || !preg_match(self::MINECRAFT_VERSION, (string) $version)) {
                 \Log::warning('Pelican: ignoring invalid map or version', ['service' => $service->id]);
             } elseif (!array_key_exists('WORLD', $environment)) {
                 \Log::warning('Pelican: ignoring map because the egg has no WORLD variable', ['service' => $service->id]);

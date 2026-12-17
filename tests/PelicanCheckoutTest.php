@@ -347,9 +347,9 @@ class PelicanCheckoutTest extends TestCase
         $this->assertSame([], $config(['map' => '']));
         $this->assertSame([], $config(['map' => [self::WORLD]]));
         $this->assertSame([], $config(['version' => '1.20.1', 'java' => 'Java 21']));
-        $this->assertSame(['map' => 'text', 'version' => 'text', 'java' => 'select'], collect($config(['map' => self::WORLD]))->pluck('type', 'name')->all());
 
         $fields = collect($config(['map' => self::WORLD]))->keyBy('name');
+        $this->assertSame(['map' => 'text', 'version' => 'text', 'java' => 'select'], $fields->pluck('type', 'name')->all());
         $this->assertTrue($fields['map']['required']);
         $this->assertTrue($fields['version']['required']);
         $this->assertSame('', $fields['map']['default']);
@@ -442,13 +442,9 @@ class PelicanCheckoutTest extends TestCase
         $this->assertSame(['modpack', 'java'], array_keys($this->savedCheckoutConfig()));
 
         $this->eggHasWorld = true;
-        Log::spy();
-
         $payload = $this->provision(['modpack' => 'aged', 'map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 21']);
         $this->assertSame(['TYPE' => 'MODRINTH', 'MODRINTH_MODPACK' => 'aged', 'VERSION' => 'LATEST', 'WORLD' => ''], $payload['environment']);
         $this->assertSame(self::IMAGES['Java 21'], $payload['docker_image']);
-
-        Log::shouldHaveReceived('warning')->with('Pelican: ignoring map because a modpack is set', \Mockery::any())->once();
     }
 
     public function test_crafted_map_url_values_do_not_reach_the_payload(): void
