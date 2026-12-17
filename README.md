@@ -30,7 +30,7 @@ A link can carry a world download instead, for example `?config[map]=<https URL>
 -   `version`: the Minecraft version the world needs, such as `1.20.1` or `26.3`.
 -   `java`: the same Docker image choice as above.
 
-The server is then created with `TYPE=VANILLA`, `VERSION=<version>` and `WORLD=<url>`, so it downloads the world on its first start. This only happens when a new server is created, and only with an egg that has a `WORLD` variable, such as one based on `itzg/minecraft-server`. With any other egg, or an invalid URL or version, the fields are ignored with a warning in the log and a plain server is created. If a link carries both, the modpack wins and the map is ignored.
+The server is then created with `TYPE=VANILLA`, `VERSION=<version>` and `WORLD=<url>`, so it downloads the world on its first start. This only happens when a new server is created, and only with an egg that has a `WORLD` variable, such as one based on `itzg/minecraft-server`. With any other egg, or an invalid URL or version, the fields are ignored with a warning in the log and a plain server is created. If a link carries both, the modpack wins and the map is ignored. If the buyer clears the map, all three fields disappear and the order gives a plain server.
 
 Without the fields, servers are created exactly as before. Labels are translated in `Pelican/lang`.
 
