@@ -20,6 +20,9 @@ class Pelican extends Server
 
     private const MINECRAFT_VERSION = '/^[0-9]+\.[0-9]+(\.[0-9]+)?$/D';
 
+    // Printable ASCII only, so non-ASCII must be percent-encoded and the length is in bytes
+    private const WORLD_URL_CHARS = '/^[\x21-\x7E]+$/D';
+
     public function boot()
     {
         Lang::addNamespace('pelican', __DIR__ . '/lang');
@@ -261,8 +264,7 @@ class Pelican extends Server
                     'placeholder' => 'https://example.com/world.zip',
                     'required' => true,
                     'default' => '',
-                    // url:https alone accepts a trailing newline
-                    'validation' => ['url:https', 'max:255', 'regex:/^\S+$/D'],
+                    'validation' => ['url:https', 'max:255', 'regex:' . self::WORLD_URL_CHARS],
                 ],
                 [
                     'name' => 'version',
@@ -340,7 +342,11 @@ class Pelican extends Server
                 \Log::warning('Pelican: ignoring map because a modpack is set', ['service' => $service->id]);
             }
         } elseif (filled($map)) {
-            if (!$this->isWorldUrl($map) || !is_string($version) || !preg_match(self::MINECRAFT_VERSION, $version)) {
+            $validUrl = strlen($map) <= 255
+                && preg_match(self::WORLD_URL_CHARS, $map)
+                && filter_var($map, FILTER_VALIDATE_URL) !== false
+                && strtolower((string) parse_url($map, PHP_URL_SCHEME)) === 'https';
+            if (!$validUrl || !is_string($version) || !preg_match(self::MINECRAFT_VERSION, $version)) {
                 \Log::warning('Pelican: ignoring invalid map or version', ['service' => $service->id]);
             } elseif (!array_key_exists('WORLD', $environment)) {
                 \Log::warning('Pelican: ignoring map because the egg has no WORLD variable', ['service' => $service->id]);
@@ -423,14 +429,6 @@ class Pelican extends Server
             'server' => $server['attributes']['id'],
             'link' => $this->config('host') . '/server/' . $server['attributes']['identifier'],
         ];
-    }
-
-    private function isWorldUrl(string $url): bool
-    {
-        // FILTER_VALIDATE_URL also rejects any whitespace
-        return strlen($url) <= 255
-            && filter_var($url, FILTER_VALIDATE_URL) !== false
-            && strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'https';
     }
 
     private function generateDeploymentData($settings, $environment)

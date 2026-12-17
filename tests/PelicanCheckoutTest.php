@@ -37,6 +37,7 @@ class PelicanCheckoutTest extends TestCase
         "https://example.com/world.zip\n",
         'javascript:alert(1)',
         'example.com/world.zip',
+        'https://example.com/wörld.zip',
     ];
 
     private const INVALID_VERSIONS = ['', '1', 'latest', '1.20.x', '1.20.1.1', ' 1.20.1', "1.20.1\n"];
@@ -371,9 +372,9 @@ class PelicanCheckoutTest extends TestCase
     {
         $this->eggHasWorld = true;
 
-        foreach (['1.20.1', '26.3'] as $version) {
-            $payload = $this->provision(['map' => self::WORLD, 'version' => $version, 'java' => 'Java 17']);
-            $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => $version, 'WORLD' => self::WORLD], $payload['environment']);
+        foreach ([[self::WORLD, '1.20.1'], ['https://example.com/w%C3%B6rld.zip', '26.3']] as [$map, $version]) {
+            $payload = $this->provision(['map' => $map, 'version' => $version, 'java' => 'Java 17']);
+            $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => $version, 'WORLD' => $map], $payload['environment']);
             $this->assertSame(self::IMAGES['Java 17'], $payload['docker_image']);
         }
     }
@@ -400,6 +401,7 @@ class PelicanCheckoutTest extends TestCase
         $this->assertSame(0, Cart::count());
 
         $this->checkoutPage(['map' => substr(self::tooLongMap(), 0, 255), 'version' => '26.3'])->call('checkout')->assertHasNoErrors();
+        $this->checkoutPage(['map' => 'https://example.com/w%C3%B6rld.zip', 'version' => '26.3'])->call('checkout')->assertHasNoErrors();
     }
 
     public function test_invalid_map_or_version_is_ignored_with_a_warning(): void
