@@ -18,6 +18,8 @@ class Pelican extends Server
 {
     private const MODPACK_SLUG = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/D';
 
+    private const MINECRAFT_VERSION = '/^[0-9]+\.[0-9]+(\.[0-9]+)?$/D';
+
     public function boot()
     {
         Lang::addNamespace('pelican', __DIR__ . '/lang');
@@ -233,25 +235,49 @@ class Pelican extends Server
 
     public function getCheckoutConfig(Product $product, array $values = [], array $settings = []): array
     {
-        // Only declared when the link carries a modpack, so a plain checkout shows no extra step.
+        // Only declared when the link carries a modpack or a map, so a plain checkout shows no extra step.
         // Paymenter sets the defaults on page load and drops fields that are no longer declared,
-        // so neither field can be saved as null (properties.value is NOT NULL).
-        if (!is_string($values['modpack'] ?? null) || $values['modpack'] === '') {
+        // so no field can be saved as null (properties.value is NOT NULL).
+        if (is_string($values['modpack'] ?? null) && $values['modpack'] !== '') {
+            $fields = [
+                [
+                    'name' => 'modpack',
+                    'type' => 'text',
+                    'label' => __('pelican::checkout.modpack'),
+                    'description' => __('pelican::checkout.modpack_description'),
+                    'placeholder' => 'aged',
+                    'required' => false,
+                    'default' => '',
+                    'validation' => ['nullable', 'regex:' . self::MODPACK_SLUG],
+                ],
+            ];
+        } elseif (is_string($values['map'] ?? null) && $values['map'] !== '') {
+            $fields = [
+                [
+                    'name' => 'map',
+                    'type' => 'text',
+                    'label' => __('pelican::checkout.map'),
+                    'description' => __('pelican::checkout.map_description'),
+                    'placeholder' => 'https://example.com/world.zip',
+                    'required' => true,
+                    'default' => '',
+                    // url:https alone accepts a trailing newline
+                    'validation' => ['url:https', 'max:255', 'regex:/^\S+$/D'],
+                ],
+                [
+                    'name' => 'version',
+                    'type' => 'text',
+                    'label' => __('pelican::checkout.version'),
+                    'description' => __('pelican::checkout.version_description'),
+                    'placeholder' => '1.20.1',
+                    'required' => true,
+                    'default' => '',
+                    'validation' => ['regex:' . self::MINECRAFT_VERSION],
+                ],
+            ];
+        } else {
             return [];
         }
-
-        $fields = [
-            [
-                'name' => 'modpack',
-                'type' => 'text',
-                'label' => __('pelican::checkout.modpack'),
-                'description' => __('pelican::checkout.modpack_description'),
-                'placeholder' => 'aged',
-                'required' => false,
-                'default' => '',
-                'validation' => ['nullable', 'regex:' . self::MODPACK_SLUG],
-            ],
-        ];
 
         if (empty($settings['egg_id'])) {
             return $fields;
@@ -283,8 +309,10 @@ class Pelican extends Server
         }
         // The checkout fields are taken out first so they cannot override a setting or an egg variable
         $modpack = $properties['modpack'] ?? null;
+        $map = $properties['map'] ?? null;
+        $version = $properties['version'] ?? null;
         $java = $properties['java'] ?? null;
-        unset($properties['modpack'], $properties['java']);
+        unset($properties['modpack'], $properties['map'], $properties['version'], $properties['java']);
 
         // Smash the properties into the settings
         $settings = array_merge($settings, $properties);
@@ -299,18 +327,36 @@ class Pelican extends Server
         }
 
         $dockerImage = $eggData['attributes']['docker_image'];
+        $useJava = false;
         if (filled($modpack)) {
             if (preg_match(self::MODPACK_SLUG, $modpack)) {
                 $environment['TYPE'] = 'MODRINTH';
                 $environment['MODRINTH_MODPACK'] = $modpack;
-                $images = $eggData['attributes']['docker_images'] ?? [];
-                if (filled($java) && isset($images[$java])) {
-                    $dockerImage = $images[$java];
-                } elseif (filled($java)) {
-                    \Log::warning('Pelican: ignoring unknown java image label', ['service' => $service->id, 'java' => $java]);
-                }
+                $useJava = true;
             } else {
                 \Log::warning('Pelican: ignoring invalid modpack slug', ['service' => $service->id]);
+            }
+            if (filled($map)) {
+                \Log::warning('Pelican: ignoring map because a modpack is set', ['service' => $service->id]);
+            }
+        } elseif (filled($map)) {
+            if (!$this->isWorldUrl($map) || !is_string($version) || !preg_match(self::MINECRAFT_VERSION, $version)) {
+                \Log::warning('Pelican: ignoring invalid map or version', ['service' => $service->id]);
+            } elseif (!array_key_exists('WORLD', $environment)) {
+                \Log::warning('Pelican: ignoring map because the egg has no WORLD variable', ['service' => $service->id]);
+            } else {
+                $environment['TYPE'] = 'VANILLA';
+                $environment['VERSION'] = $version;
+                $environment['WORLD'] = $map;
+                $useJava = true;
+            }
+        }
+        if ($useJava && filled($java)) {
+            $images = $eggData['attributes']['docker_images'] ?? [];
+            if (isset($images[$java])) {
+                $dockerImage = $images[$java];
+            } else {
+                \Log::warning('Pelican: ignoring unknown java image label', ['service' => $service->id, 'java' => $java]);
             }
         }
 
@@ -377,6 +423,14 @@ class Pelican extends Server
             'server' => $server['attributes']['id'],
             'link' => $this->config('host') . '/server/' . $server['attributes']['identifier'],
         ];
+    }
+
+    private function isWorldUrl(string $url): bool
+    {
+        return strlen($url) <= 255
+            && !preg_match('/\s/', $url)
+            && filter_var($url, FILTER_VALIDATE_URL) !== false
+            && strtolower((string) parse_url($url, PHP_URL_SCHEME)) === 'https';
     }
 
     private function generateDeploymentData($settings, $environment)
