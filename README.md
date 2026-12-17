@@ -22,7 +22,7 @@ Both fields are optional and only exist when the checkout link carries a modpack
 -   `modpack`: a Modrinth project slug (letters, digits, `-`, `_`, `.`, up to 64 characters, starting with a letter or digit). When set, the server is created with the egg variables `TYPE=MODRINTH` and `MODRINTH_MODPACK=<slug>`.
 -   `java`: the label of one of the egg's Docker images (for example `Java 21`). The server is created with that image. An unknown label, or a label without a modpack or a map, gives the egg's default image.
 
-The Java choice only applies together with a modpack or a map. The egg lookup is cached for 10 minutes, and while Pelican is unreachable the fields are dropped from checkout.
+The Java choice only applies together with a modpack or a map. The egg lookup is cached for 10 minutes. While Pelican is unreachable, the modpack fields are dropped from checkout, and a map link keeps `map` and `version` without the Java choice, so the server gets the egg's default image.
 
 A link can carry a world download instead, for example `?config[map]=<https URL>&config[version]=<x.y.z>&config[java]=<label>`. It declares three fields, all required:
 

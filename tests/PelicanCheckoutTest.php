@@ -388,6 +388,22 @@ class PelicanCheckoutTest extends TestCase
         $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
     }
 
+    public function test_map_keeps_its_fields_while_pelican_is_down(): void
+    {
+        $this->eggDown = true;
+
+        $this->assertSame(['map', 'version'], array_column(ExtensionHelper::getCheckoutConfig($this->product->product, ['map' => self::WORLD]), 'name'));
+        $this->checkoutPage(['map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 17'])->call('checkout')->assertHasNoErrors();
+        $config = $this->savedCheckoutConfig();
+        $this->assertSame(['map' => self::WORLD, 'version' => '1.20.1'], $config);
+
+        $this->eggDown = false;
+        $this->eggHasWorld = true;
+        $payload = $this->provision($config);
+        $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => '1.20.1', 'WORLD' => self::WORLD], $payload['environment']);
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+    }
+
     public function test_invalid_map_or_version_is_rejected_at_checkout(): void
     {
         $this->assertSame(256, strlen(self::tooLongMap()));

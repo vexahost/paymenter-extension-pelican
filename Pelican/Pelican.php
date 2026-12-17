@@ -285,7 +285,15 @@ class Pelican extends Server
             return $fields;
         }
 
-        $egg = Cache::remember('pelican.egg.' . $settings['egg_id'], 600, fn () => $this->request('/api/application/eggs/' . $settings['egg_id']));
+        try {
+            $egg = Cache::remember('pelican.egg.' . $settings['egg_id'], 600, fn () => $this->request('/api/application/eggs/' . $settings['egg_id']));
+        } catch (\Exception $e) {
+            // Vanilla runs on the egg's default image, so a map keeps its fields; a modpack needs its Java
+            if ($fields[0]['name'] === 'map') {
+                return $fields;
+            }
+            throw $e;
+        }
         $images = $egg['attributes']['docker_images'] ?? [];
         $labels = array_keys($images);
         if ($images) {
