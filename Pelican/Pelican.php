@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  */
 class Pelican extends Server
 {
-    private const MODPACK_SLUG = '/^[A-Za-z0-9_.-]{1,100}$/D';
+    private const MODPACK_SLUG = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/D';
 
     public function boot()
     {

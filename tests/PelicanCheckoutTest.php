@@ -220,14 +220,24 @@ class PelicanCheckoutTest extends TestCase
     {
         Log::spy();
 
-        foreach (['bad slug!', '../etc', str_repeat('a', 101), "aged\n"] as $slug) {
+        $invalid = ['bad slug!', '../etc', '.', '..', '-x', '.hidden', str_repeat('a', 65), "aged\n"];
+        foreach ($invalid as $slug) {
             $payload = $this->provision(['modpack' => $slug]);
             $this->assertSame('VANILLA', $payload['environment']['TYPE'], $slug);
             $this->assertSame('', $payload['environment']['MODRINTH_MODPACK'], $slug);
             Service::query()->delete();
         }
 
-        Log::shouldHaveReceived('warning')->times(4);
+        Log::shouldHaveReceived('warning')->times(count($invalid));
+    }
+
+    public function test_valid_slugs_are_applied(): void
+    {
+        foreach (['aged', 'a', '1.2-x_y', str_repeat('a', 64)] as $slug) {
+            $payload = $this->provision(['modpack' => $slug]);
+            $this->assertSame($slug, $payload['environment']['MODRINTH_MODPACK']);
+            Service::query()->delete();
+        }
     }
 
     public function test_invalid_slug_is_rejected_at_checkout(): void
