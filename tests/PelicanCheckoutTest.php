@@ -229,6 +229,14 @@ class PelicanCheckoutTest extends TestCase
         $component->set('checkoutConfig.java', 'Java 21')->call('checkout')->assertHasNoErrors();
     }
 
+    public function test_no_fields_and_a_working_checkout_while_pelican_is_down(): void
+    {
+        $this->eggDown = true;
+
+        $this->assertSame([], ExtensionHelper::getCheckoutConfig($this->product->product, ['modpack' => 'aged']));
+        $this->assertSame([], $this->checkoutWith(['modpack' => 'aged']));
+    }
+
     public function test_unknown_java_label_falls_back_to_the_egg_default(): void
     {
         Log::spy();
