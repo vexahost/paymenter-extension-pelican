@@ -15,6 +15,27 @@ This extension is ideal for hosting providers using Pelican as their infrastruct
 Updates can be obtained here:
 https://github.com/PalmarHealer/paymenter-pelican-extension
 
+## Checkout fields
+
+Buyers can pass two optional fields on the checkout URL, for example `?config[modpack]=aged&config[java]=Java%2021`.
+
+-   `modpack`: a Modrinth project slug (letters, digits, `-`, `_`, `.`, up to 100 characters). When set, the server is created with the egg variables `TYPE=MODRINTH` and `MODRINTH_MODPACK=<slug>`.
+-   `java`: the label of one of the egg's Docker images (for example `Java 21`). The server is created with that image. An unknown label falls back to the egg's default image.
+
+Without the fields, servers are created exactly as before. Labels are translated in `Pelican/lang`.
+
+## Tests
+
+The tests in `tests/` are Paymenter feature tests. Run them from a Paymenter 1.6 checkout with dev dependencies installed and `Pelican/` in `extensions/Servers/Pelican`:
+
+```bash
+touch database/testing.sqlite
+DB_CONNECTION=sqlite DB_DATABASE="$PWD/database/testing.sqlite" CACHE_STORE=array \
+  vendor/bin/phpunit /path/to/this/repo/tests/PelicanCheckoutTest.php
+```
+
+To run them in Docker, mount Paymenter at `/app`, `Pelican/` at `/app/extensions/Servers/Pelican` and `tests/` at `/app/extensions/Servers/Pelican/tests`. The Pelican API is faked, so no Pelican server is needed.
+
 ## Supported Versions
 
 
