@@ -29,11 +29,26 @@ class PelicanCheckoutTest extends TestCase
         'Java 8' => 'ghcr.io/test/java_8',
     ];
 
+    private const WORLD = 'https://example.com/world.zip';
+
+    private const INVALID_MAPS = [
+        'http://example.com/world.zip',
+        'https://example.com/my world.zip',
+        "https://example.com/world.zip\n",
+        'javascript:alert(1)',
+        'example.com/world.zip',
+        'https://example.com/wörld.zip',
+    ];
+
+    private const INVALID_VERSIONS = ['', '1', 'latest', '1.20.x', '1.20.1.1', ' 1.20.1', "1.20.1\n"];
+
     private $product;
 
     private array $requests = [];
 
     private bool $eggDown = false;
+
+    private bool $eggHasWorld = false;
 
     protected function setUp(): void
     {
@@ -67,6 +82,7 @@ class PelicanCheckoutTest extends TestCase
                         ['attributes' => ['env_variable' => 'TYPE', 'default_value' => 'VANILLA']],
                         ['attributes' => ['env_variable' => 'MODRINTH_MODPACK', 'default_value' => '']],
                         ['attributes' => ['env_variable' => 'VERSION', 'default_value' => 'LATEST']],
+                        ...($this->eggHasWorld ? [['attributes' => ['env_variable' => 'WORLD', 'default_value' => '']]] : []),
                     ]]],
                 ]]),
                 $request->method() === 'GET' && str_contains($request->url(), '/servers/external/') => Http::response(['errors' => []], 404),
@@ -112,6 +128,11 @@ class PelicanCheckoutTest extends TestCase
         $this->assertNotNull($post, 'no server creation request was sent');
 
         return $post->data();
+    }
+
+    private static function tooLongMap(): string
+    {
+        return 'https://example.com/' . str_repeat('a', 232) . '.zip';
     }
 
     public function test_url_prefills_both_fields_and_they_reach_the_service(): void
@@ -317,5 +338,144 @@ class PelicanCheckoutTest extends TestCase
         app()->setLocale('de');
         Once::flush();
         $this->assertSame('Java-Version', collect(ExtensionHelper::getCheckoutConfig($this->product->product, ['modpack' => 'aged']))->firstWhere('name', 'java')['label']);
+    }
+
+    public function test_map_link_declares_map_version_and_java(): void
+    {
+        $config = fn (array $values) => ExtensionHelper::getCheckoutConfig($this->product->product, $values);
+
+        $this->assertSame([], $config(['map' => '']));
+        $this->assertSame([], $config(['map' => [self::WORLD]]));
+        $this->assertSame([], $config(['version' => '1.20.1', 'java' => 'Java 21']));
+
+        $fields = collect($config(['map' => self::WORLD]))->keyBy('name');
+        $this->assertSame(['map' => 'text', 'version' => 'text', 'java' => 'select'], $fields->pluck('type', 'name')->all());
+        $this->assertTrue($fields['map']['required']);
+        $this->assertTrue($fields['version']['required']);
+        $this->assertSame('', $fields['map']['default']);
+        $this->assertSame('', $fields['version']['default']);
+        $this->assertSame('Java 25', $fields['java']['default']);
+        $this->assertSame('World download', $fields['map']['label']);
+        $this->assertSame('Minecraft version', $fields['version']['label']);
+    }
+
+    public function test_map_url_prefills_the_fields_and_they_reach_the_service(): void
+    {
+        $component = $this->checkoutPage(['map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 17']);
+        $component->assertSet('checkoutConfig.map', self::WORLD)->assertSet('checkoutConfig.version', '1.20.1')->assertSet('checkoutConfig.java', 'Java 17');
+        $component->call('checkout')->assertHasNoErrors();
+
+        $this->assertSame(['map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 17'], $this->savedCheckoutConfig());
+    }
+
+    public function test_create_server_sends_the_map_version_and_java_image(): void
+    {
+        $this->eggHasWorld = true;
+
+        foreach ([[self::WORLD, '1.20.1'], ['https://example.com/w%C3%B6rld.zip', '26.3']] as [$map, $version]) {
+            $payload = $this->provision(['map' => $map, 'version' => $version, 'java' => 'Java 17']);
+            $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => $version, 'WORLD' => $map], $payload['environment']);
+            $this->assertSame(self::IMAGES['Java 17'], $payload['docker_image']);
+        }
+    }
+
+    public function test_version_without_a_map_is_ignored(): void
+    {
+        $this->eggHasWorld = true;
+
+        $payload = $this->provision(['version' => '1.20.1', 'java' => 'Java 17']);
+        $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => 'LATEST', 'WORLD' => ''], $payload['environment']);
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+    }
+
+    public function test_map_keeps_its_fields_while_pelican_is_down(): void
+    {
+        $this->eggDown = true;
+
+        $this->assertSame(['map', 'version'], array_column(ExtensionHelper::getCheckoutConfig($this->product->product, ['map' => self::WORLD]), 'name'));
+        $this->checkoutPage(['map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 17'])->call('checkout')->assertHasNoErrors();
+        $config = $this->savedCheckoutConfig();
+        $this->assertSame(['map' => self::WORLD, 'version' => '1.20.1'], $config);
+
+        $this->eggDown = false;
+        $this->eggHasWorld = true;
+        $payload = $this->provision($config);
+        $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => '1.20.1', 'WORLD' => self::WORLD], $payload['environment']);
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+    }
+
+    public function test_invalid_map_or_version_is_rejected_at_checkout(): void
+    {
+        $this->assertSame(256, strlen(self::tooLongMap()));
+
+        foreach ([...self::INVALID_MAPS, self::tooLongMap()] as $map) {
+            $this->checkoutPage(['map' => self::WORLD, 'version' => '1.20.1'])->set('checkoutConfig.map', $map)->call('checkout')->assertHasErrors('checkoutConfig.map');
+        }
+        foreach (self::INVALID_VERSIONS as $version) {
+            $this->checkoutPage(['map' => self::WORLD, 'version' => $version])->call('checkout')->assertHasErrors('checkoutConfig.version');
+        }
+        $this->assertSame(0, Cart::count());
+
+        $this->checkoutPage(['map' => substr(self::tooLongMap(), 0, 255), 'version' => '26.3'])->call('checkout')->assertHasNoErrors();
+        $this->checkoutPage(['map' => 'https://example.com/w%C3%B6rld.zip', 'version' => '26.3'])->call('checkout')->assertHasNoErrors();
+    }
+
+    public function test_invalid_map_or_version_is_ignored_with_a_warning(): void
+    {
+        $this->eggHasWorld = true;
+        Log::spy();
+
+        $cases = [];
+        foreach ([...self::INVALID_MAPS, self::tooLongMap()] as $map) {
+            $cases[] = ['map' => $map, 'version' => '1.20.1', 'java' => 'Java 17'];
+        }
+        foreach (self::INVALID_VERSIONS as $version) {
+            $cases[] = ['map' => self::WORLD, 'version' => $version, 'java' => 'Java 17'];
+        }
+        foreach ($cases as $properties) {
+            $payload = $this->provision($properties);
+            $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => 'LATEST', 'WORLD' => ''], $payload['environment'], json_encode($properties));
+            $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+        }
+
+        Log::shouldHaveReceived('warning')->with('Pelican: ignoring invalid map or version', \Mockery::any())->times(count($cases));
+    }
+
+    public function test_egg_without_world_skips_the_map_with_a_warning(): void
+    {
+        Log::spy();
+
+        $payload = $this->provision(['map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 17']);
+        $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => 'LATEST'], $payload['environment']);
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
+
+        Log::shouldHaveReceived('warning')->with('Pelican: ignoring map because the egg has no WORLD variable', \Mockery::any())->once();
+    }
+
+    public function test_modpack_wins_over_map(): void
+    {
+        $this->checkoutPage(['modpack' => 'aged', 'map' => self::WORLD, 'version' => '1.20.1'])->call('checkout')->assertHasNoErrors();
+        $this->assertSame(['modpack', 'java'], array_keys($this->savedCheckoutConfig()));
+
+        $this->eggHasWorld = true;
+        $payload = $this->provision(['modpack' => 'aged', 'map' => self::WORLD, 'version' => '1.20.1', 'java' => 'Java 21']);
+        $this->assertSame(['TYPE' => 'MODRINTH', 'MODRINTH_MODPACK' => 'aged', 'VERSION' => 'LATEST', 'WORLD' => ''], $payload['environment']);
+        $this->assertSame(self::IMAGES['Java 21'], $payload['docker_image']);
+    }
+
+    public function test_crafted_map_url_values_do_not_reach_the_payload(): void
+    {
+        $this->eggHasWorld = true;
+        $crafted = ['memory' => '99999', 'TYPE' => 'FORGE', 'VERSION' => '1.7.10', 'WORLD' => 'https://evil.test/x.zip', 'egg_id' => '9', 'docker_image' => 'evil'];
+
+        $this->checkoutPage($crafted + ['map' => self::WORLD, 'version' => '1.20.1'])->call('checkout');
+        $config = $this->savedCheckoutConfig();
+        $this->assertSame(['map', 'version', 'java'], array_keys($config));
+
+        $payload = $this->provision($config);
+        $this->assertSame(2048, $payload['limits']['memory']);
+        $this->assertSame('5', $payload['egg']);
+        $this->assertSame(['TYPE' => 'VANILLA', 'MODRINTH_MODPACK' => '', 'VERSION' => '1.20.1', 'WORLD' => self::WORLD], $payload['environment']);
+        $this->assertSame(self::IMAGES['Java 25'], $payload['docker_image']);
     }
 }

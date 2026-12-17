@@ -20,9 +20,17 @@ https://github.com/PalmarHealer/paymenter-pelican-extension
 Both fields are optional and only exist when the checkout link carries a modpack, for example `?config[modpack]=aged&config[java]=Java%2021`. A plain checkout has no extra fields. If the buyer clears the modpack, both fields disappear.
 
 -   `modpack`: a Modrinth project slug (letters, digits, `-`, `_`, `.`, up to 64 characters, starting with a letter or digit). When set, the server is created with the egg variables `TYPE=MODRINTH` and `MODRINTH_MODPACK=<slug>`.
--   `java`: the label of one of the egg's Docker images (for example `Java 21`). The server is created with that image. An unknown label, or a label without a modpack, gives the egg's default image.
+-   `java`: the label of one of the egg's Docker images (for example `Java 21`). The server is created with that image. An unknown label, or a label without a modpack or a map, gives the egg's default image.
 
-The Java choice only applies together with a modpack. The egg lookup is cached for 10 minutes, and while Pelican is unreachable both fields are dropped from checkout.
+The Java choice only applies together with a modpack or a map. The egg lookup is cached for 10 minutes. While Pelican is unreachable, the modpack fields are dropped from checkout, and a map link keeps `map` and `version` without the Java choice, so the server gets the egg's default image.
+
+A link can carry a world download instead, for example `?config[map]=<https URL>&config[version]=<x.y.z>&config[java]=<label>`. It declares three fields, all required:
+
+-   `map`: an `https://` URL of the world archive, up to 255 characters.
+-   `version`: the Minecraft version the world needs, such as `1.20.1` or `26.3`.
+-   `java`: the same Docker image choice as above.
+
+The server is then created with `TYPE=VANILLA`, `VERSION=<version>` and `WORLD=<url>`, so it downloads the world on its first start. This only happens when a new server is created, and only with an egg that has a `WORLD` variable, such as one based on `itzg/minecraft-server`. With any other egg, or an invalid URL or version, the fields are ignored with a warning in the log and a plain server is created. If a link carries both, the modpack wins and the map is ignored. If the buyer clears the map, all three fields disappear and the order gives a plain server.
 
 Without the fields, servers are created exactly as before. Labels are translated in `Pelican/lang`.
 
