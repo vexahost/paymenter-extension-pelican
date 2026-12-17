@@ -259,6 +259,7 @@ class Pelican extends Server
 
         $egg = Cache::remember('pelican.egg.' . $settings['egg_id'], 600, fn () => $this->request('/api/application/eggs/' . $settings['egg_id']));
         $images = $egg['attributes']['docker_images'] ?? [];
+        $labels = array_keys($images);
         if ($images) {
             $fields[] = [
                 'name' => 'java',
@@ -267,7 +268,7 @@ class Pelican extends Server
                 'description' => __('pelican::checkout.java_description'),
                 // Declared late (Pelican was down at page load), it has no default in the state, and null cannot be saved
                 'required' => true,
-                'options' => array_combine(array_keys($images), array_keys($images)),
+                'options' => array_combine($labels, $labels),
                 'default' => array_search($egg['attributes']['docker_image'] ?? null, $images) ?: array_key_first($images),
             ];
         }
