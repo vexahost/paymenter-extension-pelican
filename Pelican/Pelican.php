@@ -5,7 +5,9 @@ namespace Paymenter\Extensions\Servers\Pelican;
 use App\Classes\Extension\Server;
 use App\Models\Service;
 use App\Models\Product;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
@@ -14,6 +16,13 @@ use Illuminate\Support\Str;
  */
 class Pelican extends Server
 {
+    private const MODPACK_SLUG = '/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/D';
+
+    public function boot()
+    {
+        Lang::addNamespace('pelican', __DIR__ . '/lang');
+    }
+
     public function getConfig($values = []): array
     {
         return [
@@ -222,11 +231,61 @@ class Pelican extends Server
         ];
     }
 
+    public function getCheckoutConfig(Product $product, array $values = [], array $settings = []): array
+    {
+        // Only declared when the link carries a modpack, so a plain checkout shows no extra step.
+        // Paymenter sets the defaults on page load and drops fields that are no longer declared,
+        // so neither field can be saved as null (properties.value is NOT NULL).
+        if (!is_string($values['modpack'] ?? null) || $values['modpack'] === '') {
+            return [];
+        }
+
+        $fields = [
+            [
+                'name' => 'modpack',
+                'type' => 'text',
+                'label' => __('pelican::checkout.modpack'),
+                'description' => __('pelican::checkout.modpack_description'),
+                'placeholder' => 'aged',
+                'required' => false,
+                'default' => '',
+                'validation' => ['nullable', 'regex:' . self::MODPACK_SLUG],
+            ],
+        ];
+
+        if (empty($settings['egg_id'])) {
+            return $fields;
+        }
+
+        $egg = Cache::remember('pelican.egg.' . $settings['egg_id'], 600, fn () => $this->request('/api/application/eggs/' . $settings['egg_id']));
+        $images = $egg['attributes']['docker_images'] ?? [];
+        $labels = array_keys($images);
+        if ($images) {
+            $fields[] = [
+                'name' => 'java',
+                'type' => 'select',
+                'label' => __('pelican::checkout.java'),
+                'description' => __('pelican::checkout.java_description'),
+                // Declared late (Pelican was down at page load), it has no default in the state, and null cannot be saved
+                'required' => true,
+                'options' => array_combine($labels, $labels),
+                'default' => array_search($egg['attributes']['docker_image'] ?? null, $images) ?: array_key_first($images),
+            ];
+        }
+
+        return $fields;
+    }
+
     public function createServer(Service $service, $settings, $properties)
     {
         if ($this->getServer($service->id, failIfNotFound: false)) {
             throw new \Exception('Server already exists');
         }
+        // The checkout fields are taken out first so they cannot override a setting or an egg variable
+        $modpack = $properties['modpack'] ?? null;
+        $java = $properties['java'] ?? null;
+        unset($properties['modpack'], $properties['java']);
+
         // Smash the properties into the settings
         $settings = array_merge($settings, $properties);
 
@@ -237,6 +296,22 @@ class Pelican extends Server
         $environment = [];
         foreach ($eggData['attributes']['relationships']['variables']['data'] as $variable) {
             $environment[$variable['attributes']['env_variable']] = $settings[$variable['attributes']['env_variable']] ?? $variable['attributes']['default_value'];
+        }
+
+        $dockerImage = $eggData['attributes']['docker_image'];
+        if (filled($modpack)) {
+            if (preg_match(self::MODPACK_SLUG, $modpack)) {
+                $environment['TYPE'] = 'MODRINTH';
+                $environment['MODRINTH_MODPACK'] = $modpack;
+                $images = $eggData['attributes']['docker_images'] ?? [];
+                if (filled($java) && isset($images[$java])) {
+                    $dockerImage = $images[$java];
+                } elseif (filled($java)) {
+                    \Log::warning('Pelican: ignoring unknown java image label', ['service' => $service->id, 'java' => $java]);
+                }
+            } else {
+                \Log::warning('Pelican: ignoring invalid modpack slug', ['service' => $service->id]);
+            }
         }
 
         $orderUser = $service->user ?? $service->order?->user;
@@ -265,7 +340,7 @@ class Pelican extends Server
             'name' => isset($settings['servername']) ? $settings['servername'] : $service->product->name . ' #' . $service->id,
             'user' => (int) $user,
             'egg' => $settings['egg_id'],
-            'docker_image' => $eggData['attributes']['docker_image'],
+            'docker_image' => $dockerImage,
             'startup' => $eggData['attributes']['startup'],
             'environment' => $deploymentData['environment'],
             'skip_scripts' => $settings['skip_scripts'] ?? false,
