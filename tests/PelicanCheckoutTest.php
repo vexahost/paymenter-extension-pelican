@@ -91,7 +91,7 @@ class PelicanCheckoutTest extends TestCase
                 $request->method() === 'GET' && str_contains($request->url(), '/servers/external/') => Http::response(['errors' => []], 404),
                 $request->method() === 'GET' && str_contains($request->url(), '/api/application/users') => Http::response([
                     'data' => array_map(fn (array $user) => ['attributes' => ['id' => $user[0], 'email' => $user[1]]], $this->panelUsers[$request['page'] - 1] ?? []),
-                    'meta' => ['pagination' => ['total_pages' => max(1, count($this->panelUsers))]],
+                    'meta' => ['pagination' => ['total_pages' => count($this->panelUsers)]],
                 ]),
                 $request->method() === 'POST' && str_ends_with($request->url(), '/api/application/users') => Http::response(['attributes' => ['id' => 7]]),
                 $request->method() === 'POST' && str_contains($request->url(), '/api/application/servers') => Http::response(['attributes' => ['id' => 1, 'identifier' => 'abc']]),
