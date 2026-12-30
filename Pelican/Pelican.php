@@ -444,7 +444,7 @@ class Pelican extends Server
             $users = $this->request('/api/application/users', 'get', ['filter' => ['email' => $email], 'page' => $page]);
 
             foreach ($users['data'] ?? [] as $user) {
-                if (strcasecmp($user['attributes']['email'], $email) === 0) {
+                if (mb_strtolower($user['attributes']['email']) === mb_strtolower($email)) {
                     return $user['attributes']['id'];
                 }
             }

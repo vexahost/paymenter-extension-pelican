@@ -198,6 +198,15 @@ class PelicanCheckoutTest extends TestCase
         $this->assertSame(0, $this->createdPanelUsers());
     }
 
+    public function test_email_case_is_ignored_for_accented_letters(): void
+    {
+        $this->panelUsers = [[[5, 'émile@example.com']]];
+
+        $payload = $this->provision([], User::factory()->create(['email' => 'Émile@example.com']));
+
+        $this->assertSame(5, $payload['user']);
+    }
+
     public function test_a_similar_email_does_not_receive_the_server(): void
     {
         $this->panelUsers = [[[3, 'joann@example.com']]];
