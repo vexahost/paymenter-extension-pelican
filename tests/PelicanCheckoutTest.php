@@ -50,6 +50,9 @@ class PelicanCheckoutTest extends TestCase
 
     private bool $eggHasWorld = false;
 
+    /** Panel users by page, as [id, email] pairs. */
+    private array $panelUsers = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -86,7 +89,11 @@ class PelicanCheckoutTest extends TestCase
                     ]]],
                 ]]),
                 $request->method() === 'GET' && str_contains($request->url(), '/servers/external/') => Http::response(['errors' => []], 404),
-                $request->method() === 'GET' && str_contains($request->url(), '/api/application/users') => Http::response(['data' => [['attributes' => ['id' => 7]]]]),
+                $request->method() === 'GET' && str_contains($request->url(), '/api/application/users') => Http::response([
+                    'data' => array_map(fn (array $user) => ['attributes' => ['id' => $user[0], 'email' => $user[1]]], $this->panelUsers[$request['page'] - 1] ?? []),
+                    'meta' => ['pagination' => ['total_pages' => max(1, count($this->panelUsers))]],
+                ]),
+                $request->method() === 'POST' && str_ends_with($request->url(), '/api/application/users') => Http::response(['attributes' => ['id' => 7]]),
                 $request->method() === 'POST' && str_contains($request->url(), '/api/application/servers') => Http::response(['attributes' => ['id' => 1, 'identifier' => 'abc']]),
                 default => Http::response([], 500),
             };
@@ -110,10 +117,10 @@ class PelicanCheckoutTest extends TestCase
     }
 
     /** Creates a service the way Cart does, with the checkout config as properties, then provisions it. */
-    private function provision(array $properties): array
+    private function provision(array $properties, ?User $user = null): array
     {
         $service = Service::factory()->create([
-            'user_id' => User::factory()->create()->id,
+            'user_id' => ($user ?? User::factory()->create())->id,
             'product_id' => $this->product->product->id,
             'plan_id' => $this->product->plan->id,
         ]);
@@ -128,6 +135,11 @@ class PelicanCheckoutTest extends TestCase
         $this->assertNotNull($post, 'no server creation request was sent');
 
         return $post->data();
+    }
+
+    private function createdPanelUsers(): int
+    {
+        return count(array_filter($this->requests, fn (Request $r) => $r->method() === 'POST' && str_ends_with($r->url(), '/api/application/users')));
     }
 
     private static function tooLongMap(): string
@@ -174,6 +186,26 @@ class PelicanCheckoutTest extends TestCase
             'start_on_completion' => false,
             'deploy' => ['locations' => [], 'dedicated_ip' => false, 'port_range' => ['25000-26000'], 'tags' => ['PaymenterDeployment']],
         ], $payload);
+    }
+
+    public function test_server_goes_to_the_panel_user_with_the_same_email(): void
+    {
+        $this->panelUsers = [[[3, 'joann@example.com']], [[4, 'Ann@Example.com']]];
+
+        $payload = $this->provision([], User::factory()->create(['email' => 'ann@example.com']));
+
+        $this->assertSame(4, $payload['user']);
+        $this->assertSame(0, $this->createdPanelUsers());
+    }
+
+    public function test_a_similar_email_does_not_receive_the_server(): void
+    {
+        $this->panelUsers = [[[3, 'joann@example.com']]];
+
+        $payload = $this->provision([], User::factory()->create(['email' => 'ann@example.com']));
+
+        $this->assertSame(7, $payload['user']);
+        $this->assertSame(1, $this->createdPanelUsers());
     }
 
     public function test_plain_checkout_saves_no_fields_and_gives_the_same_payload(): void
