@@ -376,7 +376,7 @@ class Pelican extends Server
             throw new \Exception('No user found for this service');
         }
         // Get the user id if one already exists...
-        $user = $this->request('/api/application/users', 'get', ['filter' => ['email' => $orderUser->email]])['data'][0]['attributes']['id'] ?? null;
+        $user = $this->findUserId($orderUser->email);
 
         // Otherwise create a new user
         if (!$user) {
@@ -434,6 +434,23 @@ class Pelican extends Server
             'server' => $server['attributes']['id'],
             'link' => $this->config('host') . '/server/' . $server['attributes']['identifier'],
         ];
+    }
+
+    /** The panel's email filter also matches addresses that only contain the given one. */
+    private function findUserId(string $email): ?int
+    {
+        $page = 1;
+        do {
+            $users = $this->request('/api/application/users', 'get', ['filter' => ['email' => $email], 'page' => $page]);
+
+            foreach ($users['data'] ?? [] as $user) {
+                if (mb_strtolower($user['attributes']['email']) === mb_strtolower($email)) {
+                    return $user['attributes']['id'];
+                }
+            }
+        } while ($page++ < ($users['meta']['pagination']['total_pages'] ?? 1));
+
+        return null;
     }
 
     private function generateDeploymentData($settings, $environment)
